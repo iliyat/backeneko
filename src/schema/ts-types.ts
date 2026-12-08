@@ -62,26 +62,48 @@ function renderInterface(
 }
 
 function renderInput(type: GraphQLInputObjectType): string[] {
-  const fields = Object.values(type.getFields());
-  const lines = fields.map((field) => {
-    const optional = !isNonNullType(field.type) || field.defaultValue !== undefined;
-    return `  ${field.name}${optional ? "?" : ""}: ${renderTypeRef(field.type)};`;
-  });
+  const lines = Object.values(type.getFields()).map((field) => `  ${renderInputField(field)}`);
   return [`interface ${type.name} {`, ...lines, "}"];
 }
 
-function renderTypeRef(type: GraphQLType): string {
-  if (isNonNullType(type)) return renderNonNull(type.ofType);
-  return `${renderNonNull(type)} | null`;
+// Rewrites named types when a reference is rendered outside `Backeneko.Schema`,
+// where the declarations live unqualified.
+export type TypeQualifier = (name: string) => string;
+
+export function schemaQualifier(name: string): string {
+  return `Backeneko.Schema.${name}`;
 }
 
-function renderNonNull(type: GraphQLType): string {
+// An input field or an argument may be omitted when it is nullable or defaulted.
+export interface InputLikeField {
+  name: string;
+  type: GraphQLType;
+  defaultValue?: unknown;
+}
+
+export function renderInputField(
+  field: InputLikeField,
+  qualify: TypeQualifier = (name) => name,
+): string {
+  const optional = !isNonNullType(field.type) || field.defaultValue !== undefined;
+  return `${field.name}${optional ? "?" : ""}: ${renderTypeRef(field.type, qualify)};`;
+}
+
+export function renderTypeRef(
+  type: GraphQLType,
+  qualify: TypeQualifier = (name) => name,
+): string {
+  if (isNonNullType(type)) return renderNonNull(type.ofType, qualify);
+  return `${renderNonNull(type, qualify)} | null`;
+}
+
+function renderNonNull(type: GraphQLType, qualify: TypeQualifier): string {
   if (isListType(type)) {
-    const item = renderTypeRef(type.ofType);
+    const item = renderTypeRef(type.ofType, qualify);
     return item.includes(" | ") ? `(${item})[]` : `${item}[]`;
   }
-  if (isScalarType(type)) return scalarType(type) ?? type.name;
-  return type.name;
+  if (isScalarType(type)) return scalarType(type) ?? qualify(type.name);
+  return qualify(type.name);
 }
 
 function scalarType(type: GraphQLScalarType): string | null {

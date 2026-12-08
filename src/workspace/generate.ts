@@ -136,14 +136,7 @@ export async function generateWorkspace(options: {
   };
   await ensureWorkspaceFiles(targetDir, schema);
 
-  const rootTypeNames = new Set(rootTypes(schema).map((type) => type.name));
-
-  const entityTypes = Object.values(schema.getTypeMap())
-    .filter((type) => !type.name.startsWith("__"))
-    .filter((type) => isObjectType(type) || isInterfaceType(type) || isUnionType(type))
-    .filter((type) => !rootTypeNames.has(type.name));
-
-  for (const type of entityTypes) {
+  for (const type of mockableTypes(schema)) {
     const file = path.join(generatedDir, ENTITY_DIR, `${type.name}.ts`);
     expected.add(file);
     await writeGenerated(
@@ -217,6 +210,18 @@ function rootTypes(schema: GraphQLSchema): GraphQLObjectType[] {
   return [schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()].filter(
     (type): type is GraphQLObjectType => Boolean(type),
   );
+}
+
+// Every object, interface and union type except the root types: these are the
+// types that get an entity mock.
+export function mockableTypes(
+  schema: GraphQLSchema,
+): (GraphQLObjectType | GraphQLInterfaceType | GraphQLUnionType)[] {
+  const rootTypeNames = new Set(rootTypes(schema).map((type) => type.name));
+  return Object.values(schema.getTypeMap())
+    .filter((type) => !type.name.startsWith("__"))
+    .filter((type) => isObjectType(type) || isInterfaceType(type) || isUnionType(type))
+    .filter((type) => !rootTypeNames.has(type.name));
 }
 
 function entityTemplate(
