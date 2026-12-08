@@ -53,7 +53,7 @@ and creates a workspace:
 │   │   └── user.ts
 │   └── mutations/
 │       └── createUser.ts
-├── override/                   # your files win; never written by backeneko
+├── override/                   # your files win; regeneration never writes here
 │   └── entities/User.ts        # shadows generated/entities/User.ts
 └── cache/                      # bundled mock modules (per content hash)
 ```
@@ -66,7 +66,8 @@ and creates a workspace:
 - Put lasting changes in `override/` with the same path — an override file
   always shadows the generated one and is never written or removed. For
   example, create `override/entities/User.ts` to replace the generated
-  `generated/entities/User.ts`.
+  `generated/entities/User.ts`, or let `backeneko generate override entities/User`
+  copy it for you (see [Scaffolding overrides and interceptors](#scaffolding-overrides-and-interceptors)).
 - Relations are imported through `@entities/...`, which resolves override-first,
   so a generated entity picks up your overridden related entity automatically.
 - Edit any mock file — the backend reloads automatically.
@@ -117,16 +118,24 @@ type Product {
 
 ## CLI
 
-```
-backeneko --source=<dir> [--port=4000] [--dir=.backeneko] [--no-validate]
-          [--proxy-to=<url>] [--proxy-timeout=<ms>]
+```text
+backeneko serve [--source=<dir>] [--port=4000] [--dir=.backeneko] [--no-validate]
+                [--proxy-to=<url>] [--proxy-timeout=30000]
+backeneko generate [override|intercept] [kind/name...] [--dir=.backeneko] [--force]
 ```
 
-- `--source=<dir>` — directory with schema files (recursive).
+Run `backeneko` with no command to print help.
+
+`backeneko serve`:
+- `--source=<dir>` — directory with schema files (recursive). With it,
+  `schema.graphql` and everything under `generated/` are rewritten on every
+  start so they stay in sync with the schema; `override/` is never written or
+  removed.
 - `--port=<n>` — HTTP port (default `4000`).
 - `--dir=<dir>` — workspace directory (default `.backeneko`).
 - `--no-validate` — skip validating incoming queries against the schema.
-- `--proxy-to=<url>` — forward requests to an existing GraphQL backend.
+- `--proxy-to=<url>` — forward requests to an existing GraphQL backend (see
+  [Proxying to a real backend](#proxying-to-a-real-backend)).
 - `--proxy-timeout=<ms>` — timeout for a proxied request (default `30000`).
 
 ## Proxying to a real backend
@@ -135,7 +144,7 @@ backeneko --source=<dir> [--port=4000] [--dir=.backeneko] [--no-validate]
 to an existing service instead of answering them from the mocks.
 
 ```bash
-backeneko --source=./schemas --proxy-to=https://api.example.com/graphql
+backeneko serve --source=./schemas --proxy-to=https://api.example.com/graphql
 ```
 
 - Root fields with an `override/queries/<field>.ts` or
@@ -268,6 +277,58 @@ become `T | null`; optional input fields become `field?: T`.
   supported yet.
 - `intercept/subscriptions/` is not supported until the server gets an SSE/WS
   transport.
+
+## Scaffolding overrides and interceptors
+
+`backeneko generate` creates a user-owned file from the workspace schema,
+so you start from a working copy instead of an empty file:
+
+```bash
+backeneko generate override entities/User              # copy of generated/entities/User.ts
+backeneko generate override queries/user mutations/createUser
+backeneko generate intercept queries/posts             # typed before/after skeleton
+backeneko generate intercept operations/GetUser        # adds `mode`
+```
+
+- `override` copies the matching `generated/` file byte for byte, so the mock
+  keeps resolving and `diff` shows only your edits. An override replaces the
+  generated file as a whole, which is why it is not created empty. Kinds:
+  `entities` (`entity`), `queries` (`query`), `mutations`, `subscriptions`.
+- `intercept` writes a skeleton whose `Variables` type follows the field's
+  arguments and whose `Result` type its return type. A field without arguments
+  stays loosely typed. Kinds: `queries`, `mutations`, `operations`. An
+  `operations` file also exports `mode`.
+- Names match the schema without regard to case (`entity/user` creates
+  `override/entities/User.ts`). An unknown name fails with suggestions and
+  nothing is written.
+- An existing file is reported and left alone unless `--force` is given.
+- `--dir` selects the workspace. It must already contain `schema.graphql`, so
+  run `backeneko serve --source=<dir>` once first.
+- Leave a part out to choose it interactively: `backeneko generate`, `backeneko generate override`
+  or `backeneko generate intercept queries`. Names come from a searchable list that
+  marks the ones you already have, and after each batch you can create another.
+  Interactive mode needs a terminal.
+- A running server loads the new file through its watcher.
+
+For `product(regionID: ID!, slug: ID!): ProductSummary!` the interceptor looks
+like this:
+
+```ts
+type Variables = { regionID: string; slug: string };
+type Context = Backeneko.Intercept.Context<Variables>;
+type Result = Backeneko.Intercept.Result<{ product: Backeneko.Schema.ProductSummary }>;
+
+export function before(
+  payload: Backeneko.Proxy.Payload<Variables>,
+  _ctx: Context,
+): Backeneko.Proxy.Payload<Variables> {
+  return payload;
+}
+
+export function after(result: Result, _ctx: Context): Result {
+  return result;
+}
+```
 
 ## Development
 

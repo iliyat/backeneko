@@ -25,7 +25,8 @@ The workspace directory name is intentionally **`.backeneko`** (not
 bun install                 # install deps
 bun run typecheck           # tsc --noEmit (must pass)
 bun test                    # bun test (must pass)
-bun run start -- --source=<dir> [--port=4000] [--dir=.backeneko]
+bun run start -- serve --source=<dir> [--port=4000] [--dir=.backeneko]
+bun run start -- generate <override|intercept> <kind>/<name>...   # scaffold a user file (generate)
 bun run demo                # run against examples/source on :4000
 ```
 
@@ -35,8 +36,10 @@ Always run `bun run typecheck` and `bun test` before considering a task done.
 
 | File | Responsibility |
 | --- | --- |
-| `src/cli.ts` | entry point: parse args, generate workspace, start server + watcher |
-| `src/args.ts` | CLI argument parsing and help text |
+| `src/cli.ts` | entry point: parse args, dispatch to command |
+| `src/cli/args.ts` | CLI argument parsing and help text |
+| `src/cli/serve.ts` | `serve`: generation, schema/mocks load, server, watch/reload |
+| `src/cli/generate.ts` | `generate`: scaffold override/intercept files (interactive or explicit) |
 | `src/log.ts` | shared `log`/`warn`/`logError` helpers |
 | `src/runtime.ts` | mutable shared state (`schema`, `modules`, `interceptors`) |
 | `src/watch.ts` | recursive `fs.watch` with debounce (workspace, `--source` tree) |
@@ -51,6 +54,8 @@ Always run `bun run typecheck` and `bun test` before considering a task done.
 | `src/schema/ts-types.ts` | render `Backeneko.Schema` declarations from a `GraphQLSchema` |
 | `src/workspace/bundle.ts` | `Bun.build` + content-hashed cache import, shared by mocks and interceptors |
 | `src/workspace/mocks.ts` | load mock modules (override-first) with `Bun.build`, `data:`-free cache dirs |
+| `src/workspace/scaffold.ts` | `generate`: resolve `<kind>/<name>` targets, copy overrides, render intercept skeletons |
+| `src/prompts.ts` | interactive `generate` flow over an injectable prompt interface (`@clack/prompts`) |
 | `src/request/server.ts` | `Bun.serve` HTTP: `/graphql` (GET/POST), HTML inspector at `/` |
 | `src/request/proxy.ts` | `--proxy-to` routing (`local`/`proxy`/`split`), upstream forwarding, result merge |
 | `src/request/split.ts` | AST surgery: root field extraction, sub-document building |
@@ -58,18 +63,29 @@ Always run `bun run typecheck` and `bun test` before considering a task done.
 
 Directories follow domains: `schema/` is the SDL pipeline, `workspace/` is
 generated workspace + user-module loading, `request/` is HTTP/GraphQL request
-handling. Only the CLI entry, its argument parser, logging, shared runtime state
-and the watcher stay at the root. Tests mirror this layout under `test/`
-(`test/schema/`, `test/workspace/`, `test/request/`); shared fixtures stay in
-`test/helpers.ts`.
+handling. Only the CLI entry, its argument parser, logging, shared runtime state,
+the interactive `generate` prompts and the watcher stay at the root. Tests
+mirror this layout under `test/` (`test/schema/`, `test/workspace/`,
+`test/request/`); shared fixtures stay in `test/helpers.ts`.
 
 ### Behavior rules
 
 - With `--source`, generation runs on every start: `schema.graphql` and the
   whole `generated/` tree are rewritten (files are only touched when their
   content changes; files whose type/field left the schema are pruned). The
-  `override/` tree is **never** written or removed. Without `--source`, an
-  existing workspace is served as-is.
+  `override/` tree is **never** written or removed by regeneration. Without
+  `--source`, an existing workspace is served as-is.
+- `backeneko generate` `<override|intercept> <kind>/<name>...` creates
+  user files from the workspace's `schema.graphql` and exits. An override is a
+  byte-for-byte copy of the `generated/` file (it replaces that module as a
+  whole, so an empty stub would break non-null fields); an interceptor is a
+  skeleton typed from the field's arguments and return type (`operations/` also
+  exports `mode`). Every target is resolved before anything is written; an
+  unknown name fails with suggestions, an existing file is skipped without
+  `--force`. Serving options belong to `backeneko serve` and are rejected by
+  `generate`. A missing part of the target is asked for interactively, which
+  needs a TTY; `src/prompts.ts` drives `scaffold.ts` through the
+  `GeneratePrompts` interface so tests script the answers.
 - With `--source`, the source tree is watched as well: any change to its
   `.graphql`/`.gql` files re-runs generation and then reloads schema + mocks
   (only if generation actually wrote something). `.git`, `node_modules` and
@@ -196,8 +212,9 @@ Changing `schema.graphql` rebuilds the schema.
 ## Conventions
 
 - TypeScript strict, ESM, `.ts` import specifiers (see `tsconfig.json`).
-- Runtime dependencies are `graphql` and `commander`; prefer the Bun standard
-  library over new packages.
+- Runtime dependencies are `graphql` and `commander`, plus `@clack/prompts`
+  for the interactive `generate` flow; prefer the Bun standard library over
+  new packages.
 - No comments in source unless they explain a non-obvious constraint.
 - Keep functions small and pure where possible; IO lives in `cli.ts` /
   `server.ts` / `watch.ts`.

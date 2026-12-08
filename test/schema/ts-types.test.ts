@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { buildASTSchema, parse } from "graphql";
-import { renderSchemaNamespace } from "../../src/schema/ts-types.ts";
+import { buildASTSchema, parse, type GraphQLObjectType } from "graphql";
+import {
+  renderInputField,
+  renderSchemaNamespace,
+  renderTypeRef,
+  schemaQualifier,
+} from "../../src/schema/ts-types.ts";
 
 const SDL = `
 scalar DateTime
@@ -40,12 +45,14 @@ input CreateUserInput {
 }
 
 type Query {
+  user(id: ID!, role: Role = VIEWER, limit: Int): User
   users: [User!]!
   search: [SearchResult!]!
 }
 `;
 
-const rendered = renderSchemaNamespace(buildASTSchema(parse(SDL)));
+const schema = buildASTSchema(parse(SDL));
+const rendered = renderSchemaNamespace(schema);
 
 describe("renderSchemaNamespace", () => {
   test("wraps declarations in Backeneko.Schema", () => {
@@ -84,5 +91,28 @@ describe("renderSchemaNamespace", () => {
     expect(rendered).toContain("    interface Query {");
     expect(rendered).toContain("      users: User[];");
     expect(rendered).toContain("      search: SearchResult[];");
+  });
+});
+
+describe("renderTypeRef and renderInputField with a qualifier", () => {
+  const query = schema.getType("Query") as GraphQLObjectType;
+  const fields = (schema.getType("User") as GraphQLObjectType).getFields();
+  const args = query.getFields()["user"]!.args;
+
+  test("qualify named types for use outside the namespace", () => {
+    expect(renderTypeRef(fields["friends"]!.type, schemaQualifier)).toBe("Backeneko.Schema.User[]");
+    expect(renderTypeRef(fields["tags"]!.type, schemaQualifier)).toBe("(string | null)[] | null");
+    expect(renderTypeRef(fields["createdAt"]!.type, schemaQualifier)).toBe(
+      "Backeneko.Schema.DateTime | null",
+    );
+    expect(renderTypeRef(fields["name"]!.type)).toBe("string | null");
+  });
+
+  test("renders arguments like input fields", () => {
+    expect(args.map((argument) => renderInputField(argument, schemaQualifier))).toEqual([
+      "id: string;",
+      "role?: Backeneko.Schema.Role | null;",
+      "limit?: number | null;",
+    ]);
   });
 });

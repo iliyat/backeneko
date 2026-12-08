@@ -1,3 +1,5 @@
+import path from "node:path";
+
 function colorEnabled(stream: { isTTY?: boolean }): boolean {
   if (process.env.NO_COLOR) return false;
   const force = process.env.FORCE_COLOR;
@@ -19,4 +21,9 @@ export function warn(message: string): void {
 
 export function logError(message: string): void {
   console.error(paint(process.stderr, "1;31", `[backeneko] error: ${message}`));
+}
+
+// A path as shown in messages: relative to the working directory.
+export function displayPath(target: string): string {
+  return path.relative(process.cwd(), target) || ".";
 }
