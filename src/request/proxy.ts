@@ -30,8 +30,6 @@ export interface ProxyPayload {
   operationName?: string | null;
 }
 
-export type RouteMode = "local" | "proxy" | "split" | "error";
-
 export type RoutePlan =
   | { mode: "local" }
   | { mode: "proxy" }
@@ -183,7 +181,7 @@ const HOP_BY_HOP_HEADERS = new Set([
   "referer",
 ]);
 
-export function forwardHeaders(source: Headers): Headers {
+function forwardHeaders(source: Headers): Headers {
   const headers = new Headers();
   source.forEach((value, key) => {
     if (HOP_BY_HOP_HEADERS.has(key.toLowerCase())) return;

@@ -37,17 +37,27 @@
   "scripts": {
     "start": "bun run src/cli.ts",
     "demo": "bun run src/cli.ts serve --source=examples/source --port=4000",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p src/inspector/app --noEmit",
     "test": "bun test",
     "prepublishOnly": "bun run typecheck && bun test"
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "cm6-graphql": "^1.0.0",
+    "codemirror": "^6.0.2",
     "commander": "^15.1.0",
-    "graphql": "^16.11.0"
+    "graphql": "^16.11.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/bun": "^1.3.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^5.9.3"
   }
 }

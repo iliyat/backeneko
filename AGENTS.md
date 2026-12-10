@@ -56,17 +56,25 @@ Always run `bun run typecheck` and `bun test` before considering a task done.
 | `src/workspace/mocks.ts` | load mock modules (override-first) with `Bun.build`, `data:`-free cache dirs |
 | `src/workspace/scaffold.ts` | `generate`: resolve `<kind>/<name>` targets, copy overrides, render intercept skeletons |
 | `src/prompts.ts` | interactive `generate` flow over an injectable prompt interface (`@clack/prompts`) |
-| `src/request/server.ts` | `Bun.serve` HTTP: `/graphql` (GET/POST), HTML inspector at `/` |
+| `src/request/server.ts` | `Bun.serve` HTTP: `/graphql` (GET/POST), delegates `/` and `/__backeneko/*` to `src/inspector/` |
 | `src/request/proxy.ts` | `--proxy-to` routing (`local`/`proxy`/`split`), upstream forwarding, result merge |
-| `src/request/split.ts` | AST surgery: root field extraction, sub-document building |
+| `src/request/split.ts` | AST surgery: root field extraction, sub-document building, introspection-only detection |
 | `src/request/intercept.ts` | `intercept/**` loader, selection, `before`/`after` pipeline, `mode` |
+| `src/inspector/index.ts` | web inspector routes: `/`, bundled assets, 404 and 503 handling |
+| `src/inspector/assets.ts` | runtime `Bun.build` of the browser bundle (in memory, content hash) |
+| `src/inspector/endpoints.ts` | `/__backeneko/status`, `introspection`, `plan`, `format` |
+| `src/inspector/status.ts` | scan `override/`/`generated/`/`intercept/`, flag stale overrides and unused interceptors |
+| `src/inspector/html.ts` | HTML shell for the React inspector |
+| `src/inspector/default-query.ts` | starter query generated from the schema |
+| `src/inspector/app/**` | browser-only React sources (CodeMirror 6 editor, schema docs, panels), bundled by `assets.ts` |
 
 Directories follow domains: `schema/` is the SDL pipeline, `workspace/` is
 generated workspace + user-module loading, `request/` is HTTP/GraphQL request
-handling. Only the CLI entry, its argument parser, logging, shared runtime state,
-the interactive `generate` prompts and the watcher stay at the root. Tests
-mirror this layout under `test/` (`test/schema/`, `test/workspace/`,
-`test/request/`); shared fixtures stay in `test/helpers.ts`.
+handling, `inspector/` is the web UI (server routes and browser sources). Only
+the CLI entry, its argument parser, logging, shared runtime state, the
+interactive `generate` prompts and the watcher stay at the root. Tests mirror
+this layout under `test/` (`test/schema/`, `test/workspace/`, `test/request/`,
+`test/inspector/`); shared fixtures stay in `test/helpers.ts`.
 
 ### Behavior rules
 
@@ -118,6 +126,22 @@ mirror this layout under `test/` (`test/schema/`, `test/workspace/`,
   operation interceptor runs once around both. On a local route `before` may
   change only `variables`; `query`/`operationName` changes are dropped with a
   warning.
+- Introspection is always local: a document whose root fields are only
+  `__schema`, `__type` or `__typename` is executed against the merged schema in
+  every mode, including `--proxy-to`, and skips interceptors. `isIntrospectionOnly()`
+  lives in `src/request/split.ts`; the inspector's `/__backeneko/introspection`
+  endpoint uses the same local schema.
+- The web inspector is owned by `src/inspector/`: `/` and `/__backeneko/*` are
+  delegated from `src/request/server.ts`, the browser bundle is built in memory
+  by `Bun.build` on first use (no asset build step, no `dist`), and a build
+  failure returns `503 text/plain` with the build error. `/__backeneko/plan`
+  previews the route and lists interceptor candidates without calling
+  `match()`.
+  `/__backeneko/events` is an SSE stream: `serve.ts` calls
+  `notifyInspectorReload("schema"|"modules")` after successful reloads, and the
+  UI re-fetches status + introspection. Query tabs and their
+  query/variables/headers/selected operation are persisted in browser
+  `localStorage`.
 
 ### Workspace layout and mock contract
 
@@ -212,9 +236,10 @@ Changing `schema.graphql` rebuilds the schema.
 ## Conventions
 
 - TypeScript strict, ESM, `.ts` import specifiers (see `tsconfig.json`).
-- Runtime dependencies are `graphql` and `commander`, plus `@clack/prompts`
-  for the interactive `generate` flow; prefer the Bun standard library over
-  new packages.
+- Runtime dependencies are `graphql`, `commander`, `@clack/prompts` (the
+  interactive `generate` flow), `react`/`react-dom` plus `codemirror`/`cm6-graphql`
+  (the browser inspector bundle); prefer the Bun standard library over new
+  packages.
 - No comments in source unless they explain a non-obvious constraint.
 - Keep functions small and pure where possible; IO lives in `cli.ts` /
   `server.ts` / `watch.ts`.

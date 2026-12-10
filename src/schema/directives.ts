@@ -17,9 +17,9 @@ import {
 } from "graphql";
 
 // The two project directives are interchangeable: `@backeneko` and `@mock`.
-export const MOCK_DIRECTIVES: readonly string[] = ["backeneko", "mock"];
-export const MOCK_DIRECTIVE_ARG = "value";
-export const MOCK_EMPTY_ARG = "empty";
+const MOCK_DIRECTIVES: readonly string[] = ["backeneko", "mock"];
+const MOCK_DIRECTIVE_ARG = "value";
+const MOCK_EMPTY_ARG = "empty";
 
 const MOCK_DIRECTIVE_ARGS = `${MOCK_DIRECTIVE_ARG}: String, ${MOCK_EMPTY_ARG}: Boolean`;
 

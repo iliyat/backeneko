@@ -17,6 +17,7 @@ import { loadMockModules } from "../workspace/mocks.ts";
 import { buildExecutableSchema } from "../schema/resolvers.ts";
 import { runtime } from "../runtime.ts";
 import { startServer } from "../request/server.ts";
+import { notifyInspectorReload } from "../inspector/events.ts";
 import { watchTree } from "../watch.ts";
 import { log, logError, paint, warn } from "../log.ts";
 
@@ -80,6 +81,7 @@ export async function runServe(options: ServeInvocation, fail: (message: string)
   const server = startServer(options.port, {
     validate: options.validate,
     proxy: options.proxyTo ? { target: options.proxyTo, timeoutMs: options.proxyTimeout } : null,
+    workspace: { dir: targetDir, source: sourceDir },
   });
   log(`mock GraphQL backend on http://localhost:${server.port}/graphql`);
   if (options.proxyTo) logProxyMode(options.proxyTo);
@@ -98,6 +100,7 @@ export async function runServe(options: ServeInvocation, fail: (message: string)
     try {
       await loadSchema(schemaPath);
       log(`schema reloaded (${label})`);
+      notifyInspectorReload("schema");
     } catch (error) {
       console.error(
         paint(
@@ -113,6 +116,7 @@ export async function runServe(options: ServeInvocation, fail: (message: string)
     runtime.modules = await loadMockModules(targetDir, runtime.modules);
     runtime.interceptors = await loadInterceptors(targetDir, runtime.interceptors);
     log(`mocks reloaded (${label})`);
+    notifyInspectorReload("modules");
   };
 
   watchTree(targetDir, (changed) => {

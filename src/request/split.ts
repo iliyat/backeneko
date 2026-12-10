@@ -1,4 +1,5 @@
 import {
+  getOperationAST,
   Kind,
   visit,
   type ASTNode,
@@ -126,6 +127,22 @@ export function mentionedRootFieldNames(
 export interface SubDocument {
   document: DocumentNode;
   variables: string[];
+}
+
+const META_ROOT_FIELDS = new Set(["__schema", "__type", "__typename"]);
+
+// Introspection must describe the merged mock schema even when requests are
+// proxied: GraphiQL and the inspect endpoints rely on it, and upstream may be
+// down. Anything else, including a mixed selection, keeps the normal routing.
+export function isIntrospectionOnly(
+  document: DocumentNode,
+  operationName: string | null,
+): boolean {
+  const operation = getOperationAST(document, operationName ?? undefined);
+  if (!operation) return false;
+  const fields = collectRootFields(operation, fragmentMap(document));
+  if (!fields || fields.length === 0) return false;
+  return fields.every((field) => META_ROOT_FIELDS.has(field.name));
 }
 
 // Builds a document that keeps only the given root fields of the operation.

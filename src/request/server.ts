@@ -8,7 +8,7 @@ import {
   type DocumentNode,
   type GraphQLSchema,
 } from "graphql";
-import { collectRootFields, fragmentMap, mentionedRootFieldNames } from "./split.ts";
+import { collectRootFields, fragmentMap, isIntrospectionOnly, mentionedRootFieldNames } from "./split.ts";
 import {
   interceptionScope,
   normalizeVariables,
@@ -31,6 +31,9 @@ import {
   type UpstreamResult,
 } from "./proxy.ts";
 import { runtime } from "../runtime.ts";
+import { handleInspectorRequest } from "../inspector/index.ts";
+import { closeInspectorEvents } from "../inspector/events.ts";
+import type { InspectorContext } from "../inspector/types.ts";
 
 export interface ServerHandle {
   port: number;
@@ -40,6 +43,7 @@ export interface ServerHandle {
 export interface ServerOptions {
   validate?: boolean;
   proxy?: ProxyOptions | null;
+  workspace?: { dir: string; source: string | null } | null;
 }
 
 // Parsing depends only on the query text, so this survives schema reloads.
@@ -74,13 +78,23 @@ function json(payload: unknown, status = 200): Response {
 
 export function startServer(port: number, options: ServerOptions = {}): ServerHandle {
   const validateQueries = options.validate ?? true;
+  const proxy = options.proxy ?? null;
+  const inspector: InspectorContext = {
+    proxy,
+    validate: validateQueries,
+    workspace: options.workspace ?? null,
+  };
   const server = Bun.serve({
     port,
-    fetch: (request) => handleRequest(request, validateQueries, options.proxy ?? null),
+    // The inspector keeps an SSE connection open; Bun's default 10s idle
+    // timeout would cut it. The stream also sends a heartbeat well before this.
+    idleTimeout: 120,
+    fetch: (request) => handleRequest(request, validateQueries, proxy, inspector),
   });
   return {
     port: server.port ?? port,
     stop: () => {
+      closeInspectorEvents();
       server.stop(true);
     },
   };
@@ -90,6 +104,7 @@ async function handleRequest(
   request: Request,
   validateQueries: boolean,
   proxy: ProxyOptions | null,
+  inspector: InspectorContext,
 ): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -97,10 +112,9 @@ async function handleRequest(
 
   const url = new URL(request.url);
 
-  if (request.method === "GET" && url.pathname === "/") {
-    return new Response(INSPECTOR_HTML, {
-      headers: { "content-type": "text/html; charset=utf-8", ...CORS_HEADERS },
-    });
+  if (url.pathname === "/" || url.pathname.startsWith("/__backeneko/")) {
+    const response = await handleInspectorRequest(request, url, inspector);
+    if (response) return response;
   }
 
   if (url.pathname !== "/graphql") {
@@ -117,7 +131,11 @@ async function handleRequest(
     return json({ errors: [errorEntry(error)] });
   }
 
-  if (proxy) {
+  // Introspection always answers from the merged mock schema; it never reaches
+  // the upstream and never runs interceptors.
+  const introspection = isIntrospectionOnly(document, payload.operationName);
+
+  if (proxy && !introspection) {
     const routed = await handleProxiedRequest(request, payload, document, proxy, validateQueries);
     if (routed) return routed;
   }
@@ -127,7 +145,11 @@ async function handleRequest(
     return json({ errors: [{ message: "schema is not loaded yet" }] }, 503);
   }
 
-  return executeLocally(payload, document, schema, validateQueries);
+  return executeLocally(payload, document, schema, validateQueries, { interceptors: !introspection });
+}
+
+interface ExecuteOptions {
+  interceptors?: boolean;
 }
 
 async function executeLocally(
@@ -135,19 +157,25 @@ async function executeLocally(
   document: DocumentNode,
   schema: GraphQLSchema,
   validateQueries: boolean,
+  options: ExecuteOptions = {},
 ): Promise<Response> {
-  const base = requestContext(document, payload.operationName, "local", null, payload);
-  const selected = selectInterceptors(runtime.interceptors, base);
-  const before = await runBefore(
-    selected,
-    {
-      query: payload.query,
-      variables: payload.variables,
-      operationName: payload.operationName,
-    },
-    base,
-    { allowQuery: false },
-  );
+  const intercepting = options.interceptors !== false;
+  const base = intercepting
+    ? requestContext(document, payload.operationName, "local", null, payload)
+    : null;
+  const selected = base ? selectInterceptors(runtime.interceptors, base) : [];
+  const before = base
+    ? await runBefore(
+        selected,
+        {
+          query: payload.query,
+          variables: payload.variables,
+          operationName: payload.operationName,
+        },
+        base,
+        { allowQuery: false },
+      )
+    : payload;
 
   try {
     if (validateQueries) {
@@ -161,7 +189,7 @@ async function executeLocally(
       operationName: payload.operationName ?? undefined,
       contextValue: {},
     });
-    return json(await runAfter(selected, result, base));
+    return json(base ? await runAfter(selected, result, base) : result);
   } catch (error) {
     return json({ errors: [errorEntry(error)] }, 500);
   }
@@ -440,54 +468,3 @@ function parseVariables(raw: string | null): unknown | Error {
     return new Error(`invalid variables JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
-
-const INSPECTOR_HTML = [
-  "<!doctype html>",
-  "<html lang=\"en\">",
-  "<head>",
-  "<meta charset=\"utf-8\" />",
-  "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />",
-  "<title>backeneko mock backend</title>",
-  "<style>",
-  "  body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 2rem; background: #111; color: #eee; }",
-  "  h1 { font-size: 1rem; color: #7dd3fc; }",
-  "  pre.logo { color: #7dd3fc; line-height: 1.15; margin: 0 0 .75rem; background: transparent; border: 0; padding: 0; }",
-  "  textarea { width: 100%; box-sizing: border-box; background: #1b1b1b; color: #eee; border: 1px solid #333; border-radius: 4px; padding: .5rem; }",
-  "  button { margin: .5rem 0; padding: .4rem 1rem; background: #2563eb; color: white; border: 0; border-radius: 4px; cursor: pointer; }",
-  "  pre { background: #1b1b1b; border: 1px solid #333; border-radius: 4px; padding: .75rem; overflow: auto; }",
-  "  label { display: block; margin-top: .75rem; color: #9ca3af; font-size: .8rem; }",
-  "</style>",
-  "</head>",
-  "<body>",
-  "<pre class=\"logo\">",
-  "   /\\_/\\",
-  "  ( =.= ) ( (",
-  "  /    \\  / /",
-  " (_|__|_)/_/",
-  "</pre>",
-  "<h1>backeneko mock GraphQL backend</h1>",
-  "<label for=\"query\">query</label>",
-  "<textarea id=\"query\" rows=\"8\">{ __typename }</textarea>",
-  "<label for=\"vars\">variables (JSON)</label>",
-  "<textarea id=\"vars\" rows=\"3\"></textarea>",
-  "<button id=\"run\" type=\"button\">Run</button>",
-  "<pre id=\"out\">ready</pre>",
-  "<script>",
-  "  var out = document.getElementById('out');",
-  "  document.getElementById('run').addEventListener('click', async function () {",
-  "    var query = document.getElementById('query').value;",
-  "    var rawVars = document.getElementById('vars').value;",
-  "    var variables = null;",
-  "    try { variables = rawVars.trim() ? JSON.parse(rawVars) : null; }",
-  "    catch (e) { out.textContent = 'Bad variables JSON: ' + e.message; return; }",
-  "    out.textContent = 'loading...';",
-  "    try {",
-  "      var res = await fetch('/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: query, variables: variables }) });",
-  "      out.textContent = JSON.stringify(await res.json(), null, 2);",
-  "    } catch (e) { out.textContent = String(e); }",
-  "  });",
-  "</script>",
-  "</body>",
-  "</html>",
-  "",
-].join("\n");

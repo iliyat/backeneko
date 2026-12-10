@@ -27,13 +27,53 @@ backeneko --source=./schemas --port=4000
 ```
 
 `--source` is scanned recursively for `*.graphql` / `*.gql`. Open
-<http://localhost:4000/> for a minimal query inspector, or POST to `/graphql`:
+<http://localhost:4000/> for the built-in web inspector, or POST to `/graphql`:
 
 ```bash
 curl -s http://localhost:4000/graphql \
   -H 'content-type: application/json' \
   -d '{"query":"{ users { id name role } }"}'
 ```
+
+## Web inspector
+
+`GET /` serves a small GraphQL IDE built with React and CodeMirror 6, with
+schema-aware autocompletion and inline validation. It needs no build step: the
+browser bundle is produced by `Bun.build` in memory on the first page request.
+
+- Execute queries and mutations with variables and extra headers.
+- Query tabs keep their own query, variables, headers and selected operation;
+  the tab set and the active tab are restored from `localStorage` after a
+  reload.
+- The schema and workspace status refresh automatically after the backend
+  hot-reloads mocks, interceptors or the schema (`/__backeneko/events` SSE);
+  **Refresh** remains available for a manual re-fetch.
+- Browse the merged schema (`Query`/`Mutation`/`Subscription`, types, fields,
+  arguments, deprecations); clicking a field inserts a snippet.
+- **Route** sits under the response pane and shows the local/proxy/split
+  decision for the current document, which root fields are answered from
+  overrides and which go upstream, the operation interceptor mode, and matching
+  interceptor candidates.
+- **Schema**, **Overrides**, **Interceptors** and **Proxy** live in the right
+  sidebar; they list the loaded files, flag stale overrides and unused field
+  interceptors, and show the proxy target, timeout and workspace paths.
+- **Prettify** formats the editor through `graphql`'s printer.
+- The response pane highlights JSON keys, strings, numbers and literals using the
+  current theme; copying keeps the original JSON text.
+- The header switches between light and dark themes; the choice is stored in
+  `localStorage` and defaults to the system preference. The open/closed state of
+  the Schema/Overrides/Interceptors/Proxy panels is stored there as well.
+- On narrow screens the side panels move into a slide-out drawer on the right;
+  Route always stays under the response pane, so a long schema never squeezes
+  the editor or leaves gaps between panels.
+- The header **Refresh** button re-fetches the current schema and workspace
+  status after the backend hot-reloads mocks, interceptors or the schema.
+
+The inspector reads its data from `/__backeneko/introspection`,
+`/__backeneko/status`, `/__backeneko/plan` and `/__backeneko/format`; `/graphql`
+keeps its normal GraphQL contract for other clients. `match()` functions are not
+evaluated in the route preview — it lists candidates and evaluates them only
+when a request really runs.
 
 ## How it works
 
@@ -156,6 +196,10 @@ backeneko serve --source=./schemas --proxy-to=https://api.example.com/graphql
   into one response.
 - A document with several operations is routed by `operationName`; without it
   the request is forwarded as-is and the upstream reports the ambiguity.
+- Introspection (`__schema`, `__type`, or a `__typename`-only operation) is
+  always answered from the merged mock schema: it never reaches the upstream
+  and never runs interceptors. This keeps the web inspector's documentation
+  working even when the upstream is down.
 - Only the variables the forwarded part uses are sent, and only the root keys
   the client asked for come back.
 - The upstream receives the client's headers (`authorization`, `cookie`, `x-*`);
