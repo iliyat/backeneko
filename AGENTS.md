@@ -23,7 +23,7 @@ The workspace directory name is intentionally **`.backeneko`** (not
 
 ```bash
 bun install                 # install deps
-bun run typecheck           # tsc --noEmit (must pass)
+bun run typecheck           # tsc --noEmit + tsc -p src/inspector/app --noEmit (must pass)
 bun test                    # bun test (must pass)
 bun run start -- serve --source=<dir> [--port=4000] [--dir=.backeneko]
 bun run start -- generate <override|intercept> <kind>/<name>...   # scaffold a user file (generate)
@@ -63,6 +63,7 @@ Always run `bun run typecheck` and `bun test` before considering a task done.
 | `src/inspector/index.ts` | web inspector routes: `/`, bundled assets, 404 and 503 handling |
 | `src/inspector/assets.ts` | runtime `Bun.build` of the browser bundle (in memory, content hash) |
 | `src/inspector/endpoints.ts` | `/__backeneko/status`, `introspection`, `plan`, `format` |
+| `src/inspector/events.ts` | `/__backeneko/events` SSE hub and reload notifications |
 | `src/inspector/status.ts` | scan `override/`/`generated/`/`intercept/`, flag stale overrides and unused interceptors |
 | `src/inspector/html.ts` | HTML shell for the React inspector |
 | `src/inspector/default-query.ts` | starter query generated from the schema |
@@ -140,8 +141,8 @@ this layout under `test/` (`test/schema/`, `test/workspace/`, `test/request/`,
   `/__backeneko/events` is an SSE stream: `serve.ts` calls
   `notifyInspectorReload("schema"|"modules")` after successful reloads, and the
   UI re-fetches status + introspection. Query tabs and their
-  query/variables/headers/selected operation are persisted in browser
-  `localStorage`.
+  query/variables/headers/selected operation, the theme and the side-panel
+  open state are persisted in browser `localStorage`.
 
 ### Workspace layout and mock contract
 
@@ -237,9 +238,9 @@ Changing `schema.graphql` rebuilds the schema.
 
 - TypeScript strict, ESM, `.ts` import specifiers (see `tsconfig.json`).
 - Runtime dependencies are `graphql`, `commander`, `@clack/prompts` (the
-  interactive `generate` flow), `react`/`react-dom` plus `codemirror`/`cm6-graphql`
-  (the browser inspector bundle); prefer the Bun standard library over new
-  packages.
+  interactive `generate` flow), `react`/`react-dom` plus
+  `codemirror`/`cm6-graphql` (the browser inspector bundle); prefer the Bun
+  standard library over new packages.
 - No comments in source unless they explain a non-obvious constraint.
 - Keep functions small and pure where possible; IO lives in `cli.ts` /
   `server.ts` / `watch.ts`.

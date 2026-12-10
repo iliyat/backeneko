@@ -40,6 +40,8 @@ curl -s http://localhost:4000/graphql \
 `GET /` serves a small GraphQL IDE built with React and CodeMirror 6, with
 schema-aware autocompletion and inline validation. It needs no build step: the
 browser bundle is produced by `Bun.build` in memory on the first page request.
+If that build fails, `/` answers `503 text/plain` with the error; `/graphql` is
+unaffected.
 
 - Execute queries and mutations with variables and extra headers.
 - Query tabs keep their own query, variables, headers and selected operation;
@@ -59,7 +61,7 @@ browser bundle is produced by `Bun.build` in memory on the first page request.
   interceptors, and show the proxy target, timeout and workspace paths.
 - **Prettify** formats the editor through `graphql`'s printer.
 - The response pane highlights JSON keys, strings, numbers and literals using the
-  current theme; copying keeps the original JSON text.
+  current theme; **Copy** copies the formatted JSON shown in the pane.
 - The header switches between light and dark themes; the choice is stored in
   `localStorage` and defaults to the system preference. The open/closed state of
   the Schema/Overrides/Interceptors/Proxy panels is stored there as well.
@@ -70,10 +72,11 @@ browser bundle is produced by `Bun.build` in memory on the first page request.
   status after the backend hot-reloads mocks, interceptors or the schema.
 
 The inspector reads its data from `/__backeneko/introspection`,
-`/__backeneko/status`, `/__backeneko/plan` and `/__backeneko/format`; `/graphql`
-keeps its normal GraphQL contract for other clients. `match()` functions are not
-evaluated in the route preview — it lists candidates and evaluates them only
-when a request really runs.
+`/__backeneko/status`, `/__backeneko/plan` and `/__backeneko/format`, and listens
+to `/__backeneko/events` for reload notifications; `/graphql` keeps its normal
+GraphQL contract for other clients. `match()` functions are not evaluated in the
+route preview — it lists candidates and evaluates them only when a request
+really runs.
 
 ## How it works
 
@@ -139,10 +142,9 @@ type Product {
   scalars → string. An uncastable value is ignored with a warning and the type
   default is kept.
 - `empty: true` asks for the type's empty value instead of `value`: `""` for
-  `String`/`ID`, `[]` for lists and `null` for any other scalar — but only when
-  the field is nullable; on a non-null field with no empty value (`Int!`, a
-  non-null relation) it is ignored with a warning. `empty: true` wins over
-  `value` (with a warning).
+  `String`/`ID`, `[]` for lists and `null` for any other nullable field — on a
+  non-null field with no empty value (`Int!`, a non-null relation) it is ignored
+  with a warning. `empty: true` wins over `value` (with a warning).
 - `value` only supports single scalar/enum fields. On list or object/interface/
   union fields it is ignored with a warning — use `empty: true` there.
 - Object/interface/union fields (including lists of them) are pre-filled with
