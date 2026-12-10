@@ -28,9 +28,9 @@ export const BUNDLE_DIR = "cache";
 // generated mirror.
 const LAYOUTS = [OVERRIDE_DIR, GENERATED_DIR] as const;
 
-export type MockLayout = (typeof LAYOUTS)[number];
+type MockLayout = (typeof LAYOUTS)[number];
 
-export interface ResolvedMockFile {
+interface ResolvedMockFile {
   file: string;
   layout: MockLayout;
 }

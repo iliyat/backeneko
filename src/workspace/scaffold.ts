@@ -31,7 +31,7 @@ export const SCAFFOLD_WHATS: readonly ScaffoldWhat[] = ["override", "intercept"]
 
 // Interceptors hook root fields and operations; entity mocks have nothing to
 // intercept and subscriptions have no transport yet.
-export const SCAFFOLD_KINDS: Record<ScaffoldWhat, readonly ScaffoldKind[]> = {
+const SCAFFOLD_KINDS: Record<ScaffoldWhat, readonly ScaffoldKind[]> = {
   override: [ENTITY_DIR, ...Object.values(ROOT_DIRS)],
   intercept: ["queries", "mutations", "operations"],
 };
@@ -217,7 +217,7 @@ export function kindLabel(kind: ScaffoldKind): string {
   return kind.replace(/ies$/, "y").replace(/s$/, "");
 }
 
-export function scaffoldPath(dir: string, what: ScaffoldWhat, kind: ScaffoldKind, name: string): string {
+function scaffoldPath(dir: string, what: ScaffoldWhat, kind: ScaffoldKind, name: string): string {
   return path.join(dir, WHAT_DIRS[what], kind, `${name}.ts`);
 }
 

@@ -10,10 +10,10 @@ export { INTERCEPT_DIR };
 
 export type InterceptMode = "auto" | "proxy" | "local";
 export type InterceptRoute = "local" | "remote" | "split";
-export type InterceptOperationType = "query" | "mutation" | "subscription";
-export type InterceptScope = "query" | "mutation" | "operation";
+type InterceptOperationType = "query" | "mutation" | "subscription";
+type InterceptScope = "query" | "mutation" | "operation";
 
-export interface InterceptContext {
+interface InterceptContext {
   operationName: string | null;
   operationType: InterceptOperationType;
   rootFields: string[];
@@ -222,7 +222,7 @@ function matches(interceptor: Interceptor, base: InterceptBaseContext): boolean 
   }
 }
 
-export function contextFor(
+function contextFor(
   interceptor: Interceptor,
   base: InterceptBaseContext,
 ): InterceptContext {

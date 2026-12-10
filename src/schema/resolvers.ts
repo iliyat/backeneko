@@ -23,7 +23,7 @@ export function buildExecutableSchema(sdl: string): GraphQLSchema {
   return schema;
 }
 
-export function attachResolvers(schema: GraphQLSchema): void {
+function attachResolvers(schema: GraphQLSchema): void {
   const rootTypeNames = new Set(
     [schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()]
       .filter((type): type is GraphQLObjectType => Boolean(type))

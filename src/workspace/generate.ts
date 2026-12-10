@@ -40,7 +40,7 @@ export const OVERRIDE_DIR = "override";
 export const INTERCEPT_DIR = "intercept";
 export const TSCONFIG_FILE = "tsconfig.json";
 
-export const MOCK_DIRS = [ENTITY_DIR, ...Object.values(ROOT_DIRS)];
+const MOCK_DIRS = [ENTITY_DIR, ...Object.values(ROOT_DIRS)];
 
 const JS_RESERVED_WORDS = new Set([
   "break", "case", "catch", "class", "const", "continue", "debugger", "default",
@@ -63,7 +63,7 @@ export interface GenerationResult {
 // generated-second, so imported entities pick up user overrides without
 // regeneration knowing anything about them. `allowImportingTsExtensions`
 // (with `noEmit`) keeps editors happy about the `.ts` import specifiers Bun emits.
-export function workspaceTsconfig(): string {
+function workspaceTsconfig(): string {
   const paths: Record<string, string[]> = {};
   for (const dir of MOCK_DIRS) {
     paths[`@${dir}/*`] = [
